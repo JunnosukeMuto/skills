@@ -1,11 +1,11 @@
 ---
 name: pr-create
-description: チームのブランチ運用（local/config.json で設定）に沿って、作業内容からブランチを切り・コミットを作り・PR を作成するまでを一連で進める。fresh な main から feature ブランチを切り、必要なコミットを全部作ってから push 待ちで停止し、push 後に PR を作る（Release ブランチを経由するか default branch へ直接出すかは、リポジトリごとに local/config.json で決める）。差分が無く設計書だけがある場合は、設計書からテスト設計・ディレクトリ構成設計・ファイル構成設計を順に承認してもらい、コミットごとに「テスト（RED）→ 実装（GREEN）→ 可読性レビュー」を回して実装する。ユーザーが「PR作って」「プルリク作成」「この変更をPRにして」「ブランチ切ってコミットして」「featureブランチ作ってPRまで」「この設計書を実装してPRまで」「〇〇を実装したい」など、変更を PR に仕立てたい・設計書から実装して PR にしたいときは明示的に呼ばれなくても必ずこの skill を使うこと。
+description: チームのブランチ運用（local/config.json で設定）に沿って、作業内容からブランチを切り・コミットを作り・PR を作成するまでを一連で進める。最新化したブランチから作業ブランチを切り、必要なコミットを全部作ってから push 待ちで停止し、push 後に PR を作る（git flow か GitHub flow か、どのブランチへ PR を出すかは、リポジトリごとに local/config.json で決める。未登録のリポジトリはユーザーに確認して登録する）。差分が無く設計書だけがある場合は、設計書からテスト設計・ディレクトリ構成設計・ファイル構成設計を順に承認してもらい、コミットごとに「テスト（RED）→ 実装（GREEN）→ 可読性レビュー」を回して実装する。ユーザーが「PR作って」「プルリク作成」「この変更をPRにして」「ブランチ切ってコミットして」「featureブランチ作ってPRまで」「この設計書を実装してPRまで」「〇〇を実装したい」など、変更を PR に仕立てたい・設計書から実装して PR にしたいときは明示的に呼ばれなくても必ずこの skill を使うこと。
 ---
 
 # PR Create
 
-変更を PR にするときの定型フロー。コミットまではすべてこちらで作る。ただし **feature ブランチの push だけはユーザー本人が行う**。push が「本当にこの内容で出すか」の確認ポイントなので、勝手に push しない。
+変更を PR にするときの定型フロー。コミットまではすべてこちらで作る。ただし **作業ブランチの push だけはユーザー本人が行う**。push が「本当にこの内容で出すか」の確認ポイントなので、勝手に push しない。
 
 **作業を始める前に `local/custom.md` を Read する。** チーム固有の追加指示（言語・リポジトリごとの注意・検証環境の手順など）が書かれており、この文書の本文より優先する。
 
@@ -20,9 +20,10 @@ local/ は gitignore 対象で、公開リポジトリには含めない。初�
 | ファイル | 使うステップ | 中身 |
 |---|---|---|
 | `scripts/preflight.sh` | 1 | 状態確認・ガード判定・リポジトリ規則の決定 |
+| `scripts/repo-config.sh` | 1 | 未登録リポジトリの候補の検出（detect）と登録（add） |
 | `local/custom.md` | 開始時 | チーム固有の追加指示 |
-| `local/config.json` | 1・5 | ブランチ規則、Release ブランチ不要のリポジトリ一覧、`cdk diff` の環境指定キー |
-| `scripts/start-feature.sh` | 2 | fresh な main から feature ブランチを切る |
+| `local/config.json` | 1・5 | リポジトリごとのブランチ規則と、`cdk diff` の環境指定キー |
+| `scripts/start-feature.sh` | 2 | 切る元のブランチを最新化し、作業ブランチを切る |
 | `references/implement-from-design.md` | 3（3-B） | 3つの設計の提示形式、既存慣習の調査と可読性レビューの依頼文 |
 | `local/commit-message.md` | 3・9 | 許可 prefix の表とメッセージの書き方 |
 | `scripts/check-commit-msg.sh` | 3・5・6・9 | コミットと PR タイトルの prefix 判定 |
@@ -37,7 +38,7 @@ local/ は gitignore 対象で、公開リポジトリには含めない。初�
 
 ```
 1. 状態確認    → preflight.sh
-2. feature     → start-feature.sh（main 最新化 → ブランチ作成 → upstream 解除）
+2. ブランチ    → start-feature.sh（切る元を最新化 → ブランチ作成 → upstream 解除）
 3. commit      → 3-A 既存差分を revert 境界で分割 / 3-B 3つの設計を順に承認 → コミット単位で TDD + 可読性レビュー
 4. 実測&テスト  → before/after を数値で実測し、テストを通す
 5. セルフレビュー → デプロイ検証と CI 予測をサブエージェント2体で並列に
@@ -49,19 +50,39 @@ local/ は gitignore 対象で、公開リポジトリには含めない。初�
 
 ## 1. 状態確認
 
+作業の種類は feature が既定である。**ユーザーが「hotfix」「本番障害の修正」と明言したときだけ** `--hotfix` を付ける（推測で付けると、hotfix ではない変更が default branch へ直接出る）。
+
 ```bash
-~/.claude/skills/pr-create/scripts/preflight.sh
+~/.claude/skills/pr-create/scripts/preflight.sh [--hotfix]
 ```
 
-`PREFLIGHT_OK=1` なら出力の値を以降で使う。ブランチ規則は `local/config.json` から次のように決まる（スクリプトが source of truth）：
+`PREFLIGHT_OK=1` なら出力の値を以降で使う。ブランチ規則は、`local/config.json` のこのリポジトリの項目から次のように決まる（スクリプトが source of truth）：
 
-| リポジトリ | feature ブランチ名 | PR の base | Release ブランチ |
-|---|---|---|---|
-| `direct_repos` に載ったもの | `<direct_feature_prefix><name>` | `<main>`（default branch への直接 PR） | 不要 |
-| それ以外で `release_prefix` が空でない | `<feature_prefix><name>` | `<release_prefix><name>` | 必要（無ければ作る） |
-| それ以外で `release_prefix` が空 | `<feature_prefix><name>` | `<main>` | 不要 |
+| flow | 種類 | 作業ブランチ名 | 切る元（`START_FROM`） | PR の base（`PR_BASE`） |
+|---|---|---|---|---|
+| `github-flow` | 区別なし | `<feature_prefix><name>` | `default_branch` | `default_branch` |
+| `git-flow`（`develop_branch` が null） | feature | `<feature_prefix><name>` | `default_branch` | `<release_prefix><name>`（無ければステップ7で作る） |
+| `git-flow`（`develop_branch` あり） | feature | `<feature_prefix><name>` | `develop_branch` | `develop_branch` |
+| `git-flow` | hotfix | `<hotfix_prefix><name>` | `default_branch` | `default_branch` |
 
-直 PR のリポジトリが増減したら、`local/config.json` の `direct_repos` を編集する。
+develop ブランチから release ブランチを切ってリリースする作業は、この skill では扱わない。config の `default_branch` が origin の default branch と食い違うときは、config が古い可能性があるので preflight が止まる。
+
+### 未登録のリポジトリ（`PREFLIGHT_FAIL=needs-interview`）
+
+推測で規則を決めず、ユーザーに確認して登録する。preflight は、`repo-config.sh detect` の結果（`DETECTED_DEFAULT_BRANCH`、`DETECTED_DEVELOP_BRANCH`、`DETECTED_PREFIX` と件数）を一緒に出す。
+
+1. 検出結果を選択肢にして、AskUserQuestion で次を確認する。検出結果は候補であって、決めるのはユーザー。
+   - flow（`git-flow` / `github-flow`）
+   - `default_branch`、`develop_branch`（git-flow のみ。無ければ null）
+   - `feature_prefix`、`release_prefix`（develop の無い git-flow のみ）、`hotfix_prefix`（git-flow のみ）
+2. 回答で登録し、preflight をやり直す。`add` は値を検証し、矛盾があれば書き込まずに止まる。
+
+```bash
+~/.claude/skills/pr-create/scripts/repo-config.sh add --flow <flow> --default-branch <名前> --feature-prefix <prefix> \
+  [--develop-branch <名前>] [--release-prefix <prefix>] [--hotfix-prefix <prefix>]
+```
+
+登録済みの項目を変えるとき、CDK リポジトリに `cdk_env_context_key` を足すときは、`local/config.json` を直接編集する。
 
 `WORKTREE_DIRTY` でステップ3のモードを決める：
 
@@ -70,15 +91,15 @@ local/ は gitignore 対象で、公開リポジトリには含めない。初�
 - `no` で設計書も無い → 何をコミットするのか会話の文脈から確認する（無ければユーザーに聞く）。
 - `yes` かつ設計書もある → 既存差分を使うのか設計書から作り直すのかをユーザーに確認する（両方を勝手に混ぜない）。
 
-## 2. feature ブランチを切る
+## 2. 作業ブランチを切る
 
-作業内容から短く分かりやすい `<name>` を推測する（英小文字 + ハイフン/アンダースコア、例: `slo-alert-tuning`）。名前はステップ6でまとめて確認を取るので、ここでは仮で進めてよい。prefix はステップ1の `FEATURE_PREFIX`。
+作業内容から短く分かりやすい `<name>` を推測する（英小文字 + ハイフン/アンダースコア、例: `slo-alert-tuning`）。名前はステップ6でまとめて確認を取るので、ここでは仮で進めてよい。prefix はステップ1の `BRANCH_PREFIX`。
 
 ```bash
-~/.claude/skills/pr-create/scripts/start-feature.sh <MAIN> <FEATURE_PREFIX><name>
+~/.claude/skills/pr-create/scripts/start-feature.sh <START_FROM> <BRANCH_PREFIX><name>
 ```
 
-- 常に fresh な main から始める（古い base に起因する余計な差分・コンフリクトを避けるため）。未コミット変更は stash で持ち越す。
+- 常に最新化した `START_FROM` から始める（古い base に起因する余計な差分・コンフリクトを避けるため）。未コミット変更は stash で持ち越す。
 - upstream は無条件に外す。共有ブランチ（`origin/develop` 等）を指したまま `git push` すると、未レビューのまま共有ブランチへ直接 push されるため。push は常に明示 refspec（`git push -u origin <ブランチ名>`）で行い、upstream 任せの `git push` 単独は使わない/勧めない。
 - 失敗したら `MESSAGE=` と `STASHED=`（stash が残っているか）を伝えて止まる。merge/rebase/コンフリクト解決は勝手にしない。
 
@@ -92,7 +113,7 @@ local/ は gitignore 対象で、公開リポジトリには含めない。初�
 - そのコミットだけを revert しても、残りが壊れずに意味の通る状態に戻る。後のコミットが前のコミットに依存するのはよいが、前を revert したら後も一緒に戻す、という関係が読み取れる順に並べる。
 - この条件を満たす範囲で小さく分ける。無関係な変更を1コミットに混ぜない。1つの塊にしかならないなら1コミットでよい。
 
-コミットメッセージは `references/commit-message.md` の規則に従う。全コミットを作り終えたら `check-commit-msg.sh <MAIN>` を通す。
+コミットメッセージは `local/commit-message.md` の規則に従う。全コミットを作り終えたら `check-commit-msg.sh <START_FROM>` を通す。
 
 ### 3-A. 既存差分を分割する
 
@@ -154,41 +175,41 @@ push を依頼する前に、次の2つをサブエージェントに任せ、**
 
 - **デプロイ失敗・動作破壊と判断された指摘は blocker**。直してから停止するか、直せないなら停止レポート最上段で明示してユーザーの判断を仰ぐ。軽微な指摘は「見送る」判断を理由付きで残してよい。
 - **CI 予測で落ちたものは本体が直してから停止する**（サブエージェントには直させない）。直したら該当チェックだけ本体で再実行して green を確かめる。直せない/範囲外のものは停止レポートに明記する。
-- 直したことでコミットが増えたら、`check-commit-msg.sh <MAIN>` を再度通す。
+- 直したことでコミットが増えたら、`check-commit-msg.sh <START_FROM>` を再度通す。
 
 ## 6. 停止して push を依頼（最重要）
 
-止まる前に、`references/pr-body.md` に沿って **PR 本文の下書きと図を作っておく**。push の確認と本文・図のレビューを1回の停止で済ませるためである。PR タイトルも決め、`check-commit-msg.sh <MAIN> "<PR タイトル>"` を通す。
+止まる前に、`references/pr-body.md` に沿って **PR 本文の下書きと図を作っておく**。push の確認と本文・図のレビューを1回の停止で済ませるためである。PR タイトルも決め、`check-commit-msg.sh <START_FROM> "<PR タイトル>"` を通す。
 
 **コミットを全部作り終えたら push せずに止まり**、以下をまとめて提示する：
 
 - PR タイトル、本文の下書き（ファイルパスと全文）、図の PNG のパス（`~/Desktop`）
-- feature ブランチ名（この名前でよいか）
+- 作業ブランチ名（この名前でよいか）
 - セルフレビュー結果（blocker があれば最上段に）
 - CI 予測結果（走らせたチェックと green/落ち/未実行の結果）
-- コミット一覧（`git log --oneline <main>..HEAD`）と、各コミットが revert 境界になっていること（各コミット時点でテスト・ビルドが通ったか）
+- コミット一覧（`git log --oneline <START_FROM>..HEAD`）と、各コミットが revert 境界になっていること（各コミット時点でテスト・ビルドが通ったか）
 - 3-B のとき: 承認済みの3つの設計と実装の差異、可読性レビューで見送った指摘とその理由
 - CDK のとき: 保存した `cdk diff` ファイルのパス
 - PR の base 予定
 - push 用コマンドの提示：
 
-> 内容を確認のうえ、`! git push -u origin <feature ブランチ名>` を実行してください。push が終わったら「pushした」と教えてください。
+> 内容を確認のうえ、`! git push -u origin <作業ブランチ名>` を実行してください。push が終わったら「pushした」と教えてください。
 
 ## 7. push を確認し、base を用意する
 
 ユーザーから push 完了の合図が来たら、次を実行する。
 
 ```bash
-~/.claude/skills/pr-create/scripts/post-push-check.sh <feature ブランチ名> <PR_BASE（<name> は実名に置換）> <RELEASE_PREFIX>
+~/.claude/skills/pr-create/scripts/post-push-check.sh <作業ブランチ名> <PR_BASE（<name> は実名に置換）> <RELEASE_PREFIX>
 ```
 
 - `PUSHED=no` なら、まだ push されていないと伝えて待つ。
-- `RELEASE_NEEDED=no` のリポジトリは base が `<main>` なので、そのまま PR 作成へ進む。
+- `RELEASE_NEEDED=no` なら `PR_BASE` がそのまま base なので、PR 作成へ進む。
 - `RELEASE_NEEDED=yes` で `BASE_EXISTS=yes` なら、それを base に使う。`RELEASE_BRANCH=` に別の候補もあって曖昧なときはユーザーに確認する。
-- `RELEASE_NEEDED=yes` で `BASE_EXISTS=no` なら、最新 `<main>` から作って push する（PR の受け皿であり、feature の作業コミットは含まない）。新しいリモートブランチを増やすので、作成前にその旨を一言伝える：
+- `RELEASE_NEEDED=yes` で `BASE_EXISTS=no` なら、最新の `MAIN`（default branch）から作って push する（PR の受け皿であり、作業ブランチのコミットは含まない）。新しいリモートブランチを増やすので、作成前にその旨を一言伝える：
 
   ```bash
-  git push origin "<main>:refs/heads/<RELEASE_PREFIX><name>"
+  git push origin "<MAIN>:refs/heads/<RELEASE_PREFIX><name>"
   ```
 
 既存の Release・main を書き換える操作はしない（Release は新規作成 or base 指定のみ）。
@@ -198,7 +219,7 @@ push を依頼する前に、次の2つをサブエージェントに任せ、**
 ```bash
 gh pr create \
   --base <base ブランチ> \
-  --head <feature ブランチ名> \
+  --head <作業ブランチ名> \
   --title "<ステップ6で判定済みのタイトル>" \
   --body-file <ステップ6でレビュー済みの pr-body.md>
 ```
@@ -220,5 +241,5 @@ gh pr checks <PR番号 or URL> --watch   # チェックが確定するまで待�
 ### CI が落ちていたら原因を直す
 
 - **原因の特定はサブエージェント（`general-purpose`）に任せる**（依頼文は `references/self-review.md`）。失敗ログは長いので本体で読まない。「再実行したら通るかも」で済ませず、flaky が濃厚で、かつコード起因でないと根拠付きで返ってきた場合に限り再実行を提案してよい。
-- 修正は本体が、feature ブランチへの**追加コミット**として作る（prefix は `local/commit-message.md` の表から選ぶ）。amend / force push はしない。直したら、ローカルで該当チェックの green と `check-commit-msg.sh <MAIN>` を確認する。そのうえでステップ6と同じく push せずに止まり、落ちた CI の要点・原因・直した内容を添えて再 push を依頼する。
+- 修正は本体が、作業ブランチへの**追加コミット**として作る（prefix は `local/commit-message.md` の表から選ぶ）。amend / force push はしない。直したら、ローカルで該当チェックの green と `check-commit-msg.sh <START_FROM>` を確認する。そのうえでステップ6と同じく push せずに止まり、落ちた CI の要点・原因・直した内容を添えて再 push を依頼する。
 - push 後、再び `gh pr checks <PR> --watch` で確認する。このループは、green になるか、ローカルで直せない状態（インフラ起因・権限・外部依存など）に至るまで回す。直せないものは、切り分け結果と対処案を添えてユーザーに引き継ぐ。

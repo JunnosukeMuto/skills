@@ -22,42 +22,68 @@ main=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^o
 [ -n "$main" ] || main=$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')
 [ -n "$main" ] || fail no-main "default branch を特定できない"
 
-# ブランチ規則は local/config.json（gitignore 対象）が source of truth。
+# ブランチ規則は local/config.json（gitignore 対象）のリポジトリごとの項目が source of truth。
 # 読めないときに既定値で進むと PR の base を取り違えるので、止める。
-config="$(dirname "$0")/../local/config.json"
+. "$(dirname "$0")/lib.sh"
+config=$PR_CREATE_CONFIG
 [ -f "$config" ] || fail no-config "$config が無い。local.example/ を local/ にコピーして編集してから使う"
-jq -e '(.feature_prefix|type)=="string" and (.feature_prefix|length)>0
-        and (.release_prefix|type)=="string"
-        and (.direct_feature_prefix|type)=="string" and (.direct_feature_prefix|length)>0
-        and (.direct_repos|type)=="array"' "$config" >/dev/null 2>&1 \
-  || fail config "$config の形式が不正か jq が無い（必須キー: feature_prefix, release_prefix, direct_feature_prefix, direct_repos）"
-feature_prefix=$(jq -r '.feature_prefix' "$config")
-release_prefix=$(jq -r '.release_prefix' "$config")
-direct_prefix=$(jq -r '.direct_feature_prefix' "$config")
-direct_repos=$(jq -r '.direct_repos[]' "$config")
+jq -e 'type=="object"' "$config" >/dev/null 2>&1 || fail config "$config が JSON として読めないか jq が無い"
+repo=$(repo_name) || fail no-origin "origin からリポジトリ名を取れない"
 
-# release_prefix が空なら、全リポジトリで <main> への直接 PR
-if [ -n "$release_prefix" ]; then
-  repo=standard; prefix="$feature_prefix"; base="${release_prefix}<name>"; release_needed=yes
-else
-  repo=standard; prefix="$feature_prefix"; base="$main"; release_needed=no
+# 未登録のリポジトリは、推測で規則を決めずにインタビューへ回す（候補はリモートから機械的に出す）
+if ! jq -e --arg r "$repo" 'has($r)' "$config" >/dev/null; then
+  echo "PREFLIGHT_FAIL=needs-interview"
+  echo "REPO=$repo"
+  echo "MESSAGE=$repo は $config に未登録。SKILL.md の手順でユーザーにブランチ規則を確認し、repo-config.sh add で登録してから再実行する"
+  "$(dirname "$0")/repo-config.sh" detect
+  exit 1
 fi
 
-# direct_repos に載ったリポジトリは、Release ブランチを使わず <main> へ直接 PR
-toplevel=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)")
-for r in $direct_repos; do
-  if printf '%s' "$origin" | grep -qiF "$r" || [ "$toplevel" = "$r" ]; then
-    repo="$r"; prefix="$direct_prefix"; base="$main"; release_needed=no; break
-  fi
-done
+get() { jq -r --arg r "$repo" ".[\$r].$1 // empty" "$config"; }
+flow=$(get flow)
+default_branch=$(get default_branch)
+develop_branch=$(get develop_branch)
+feature_prefix=$(get feature_prefix)
+release_prefix=$(get release_prefix)
+hotfix_prefix=$(get hotfix_prefix)
+
+# config とリモートの default branch が食い違うなら、config が古い。どちらが正しいか分からないので止める。
+[ "$default_branch" = "$main" ] \
+  || fail default-branch-mismatch "config の default_branch（${default_branch}）と origin の default branch（${main}）が違う。config を直してから使う"
+
+# 種類（feature / hotfix）は呼び出し側が --hotfix で指定する。hotfix はユーザーが明言したときだけ。
+kind=feature
+[ "${1:-}" = "--hotfix" ] && kind=hotfix
+
+case "$flow:$kind" in
+  (github-flow:*)
+    # github-flow に hotfix の区別は無い。どちらでも default branch へ直接 PR。
+    kind=feature; prefix=$feature_prefix; start_from=$default_branch; base=$default_branch; release_needed=no ;;
+  (git-flow:hotfix)
+    [ -n "$hotfix_prefix" ] || fail config "$repo の hotfix_prefix が未設定"
+    prefix=$hotfix_prefix; start_from=$default_branch; base=$default_branch; release_needed=no ;;
+  (git-flow:feature)
+    prefix=$feature_prefix
+    if [ -n "$develop_branch" ]; then
+      start_from=$develop_branch; base=$develop_branch; release_needed=no
+    else
+      [ -n "$release_prefix" ] || fail config "$repo は develop_branch も release_prefix も未設定"
+      start_from=$default_branch; base="${release_prefix}<name>"; release_needed=yes
+    fi ;;
+  (*) fail config "$repo の flow（${flow:-未設定}）が不正。git-flow か github-flow" ;;
+esac
+[ -n "$prefix" ] || fail config "$repo の ${kind}_prefix が未設定"
 
 [ -n "$(git status --porcelain)" ] && dirty=yes || dirty=no
 
 cat <<EOF
 PREFLIGHT_OK=1
 REPO=$repo
-MAIN=$main
-FEATURE_PREFIX=$prefix
+FLOW=$flow
+KIND=$kind
+MAIN=$default_branch
+START_FROM=$start_from
+BRANCH_PREFIX=$prefix
 PR_BASE=$base
 RELEASE_NEEDED=$release_needed
 RELEASE_PREFIX=$release_prefix

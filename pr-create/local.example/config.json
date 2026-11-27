@@ -1,7 +1,19 @@
 {
-  "feature_prefix": "feature/",
-  "release_prefix": "",
-  "direct_repos": [],
-  "direct_feature_prefix": "feature/",
-  "cdk_env_context_key": "env"
+  "example-repo1": {
+    "flow": "git-flow",
+    "default_branch": "main",
+    "develop_branch": "develop",
+    "feature_prefix": "feature/",
+    "release_prefix": null,
+    "hotfix_prefix": "hotfix/"
+  },
+  "example-repo2": {
+    "flow": "github-flow",
+    "default_branch": "main",
+    "develop_branch": null,
+    "feature_prefix": "feature/",
+    "release_prefix": null,
+    "hotfix_prefix": null,
+    "cdk_env_context_key": "env"
+  }
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# <main>..HEAD の全コミットと PR タイトルが、許可 prefix + 半角スペース + 要約 の形かを判定する。
+# <起点>..HEAD の全コミットと PR タイトルが、許可 prefix + 半角スペース + 要約 の形かを判定する。
 # 許可 prefix は local/commit-message.md（gitignore 対象）の表が source of truth（ここに一覧を重複させない）。
-# 使い方: check-commit-msg.sh <main> ["<PR タイトル>"]
+# 使い方: check-commit-msg.sh <起点（preflight.sh の START_FROM）> ["<PR タイトル>"]
 set -uo pipefail
-main=${1:?<main> を指定する}
+main=${1:?起点のブランチを指定する}
 title=${2:-}
 fail() { echo "CHECK_FAIL=$1"; echo "MESSAGE=$2"; exit 1; }
 

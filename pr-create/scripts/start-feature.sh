@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# fresh な <main> から feature ブランチを切る。未コミット変更は stash で持ち越す。
-# 使い方（対象リポジトリのルートで）: start-feature.sh <main> <feature ブランチ名>
+# 最新化した <切る元のブランチ>（preflight.sh の START_FROM）から作業ブランチを切る。未コミット変更は stash で持ち越す。
+# 使い方（対象リポジトリのルートで）: start-feature.sh <切る元のブランチ> <作業ブランチ名>
 # 途中で失敗したら、merge/rebase/コンフリクト解決などの回復操作はせずに止まる。
 set -uo pipefail
-main=${1:?<main> を指定する}
-branch=${2:?feature ブランチ名を指定する}
+main=${1:?切る元のブランチを指定する}
+branch=${2:?作業ブランチ名を指定する}
 stashed=no
 fail() { echo "START_FAIL=$1"; echo "STASHED=$stashed"; echo "MESSAGE=$2"; exit 1; }
 

@@ -3,18 +3,19 @@
 # 使い方（CDK リポジトリのルートで実行）:
 #   save-cdk-diff.sh [-e <env>] <Stack名...>
 #   -e を付けると -c <キー>=<env> を渡し、ファイル名にも環境名を入れる。
-#   <キー> は local/config.json の cdk_env_context_key。
+#   <キー> は local/config.json の、このリポジトリの cdk_env_context_key。
 #   Stack名を省略すると全スタック（遅いので、対象を特定できないときだけ）。
 # 保存先: ~/cdk-diffs/<repo>/<ブランチ名>[_<env>]_<Stack名を+連結>_<日時>.txt
 set -uo pipefail
+. "$(dirname "$0")/lib.sh"
 fail() { echo "CDK_DIFF_FAIL=$1"; echo "MESSAGE=$2"; exit 1; }
 
 env=""
 if [ "${1:-}" = "-e" ]; then
   env="${2:?-e には環境名が必要}"; shift 2
-  config="$(dirname "$0")/../local/config.json"
-  key=$(jq -er '.cdk_env_context_key | select(type=="string" and length>0)' "$config" 2>/dev/null) \
-    || fail config "-e を使うには $config に cdk_env_context_key が必要"
+  name=$(repo_name) || fail no-origin "origin からリポジトリ名を取れない"
+  key=$(jq -er --arg r "$name" '.[$r].cdk_env_context_key | select(type=="string" and length>0)' "$PR_CREATE_CONFIG" 2>/dev/null) \
+    || fail config "-e を使うには $PR_CREATE_CONFIG の $name に cdk_env_context_key が必要"
 fi
 
 toplevel=$(git rev-parse --show-toplevel) || fail not-git "git リポジトリの中で実行する"
