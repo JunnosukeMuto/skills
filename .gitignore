@@ -1,6 +1,9 @@
 # claude.ai から自動同期される Anthropic 製スキル（自動で上書きされるため管理対象外）
 /synced/
 
+# スキルごとの会社・チーム固有の設定（公開しない）。見本は各スキルの local.example/ に置く
+/*/local/
+
 # Python
 __pycache__/
 *.py[cod]
