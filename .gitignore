@@ -28,3 +28,6 @@ Thumbs.db
 *~
 .vscode/
 .idea/
+
+# Claude Code の作業ディレクトリ（worktree など）
+/.claude/
