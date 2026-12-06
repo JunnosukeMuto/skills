@@ -1,5 +1,5 @@
-body{margin:0;background:#fff;font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif}
-svg text{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif}
+body{margin:0;background:#fff;font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans CJK JP","Noto Sans JP","IPAexGothic","IPAPGothic",sans-serif}
+svg text{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans CJK JP","Noto Sans JP","IPAexGothic","IPAPGothic",sans-serif}
 /* システムの枠 */
 .panel{fill:#f7f8fa;stroke:#d0d5dd;stroke-width:1.5}
 .ptitle{font-size:22px;font-weight:700;fill:#1f2937}

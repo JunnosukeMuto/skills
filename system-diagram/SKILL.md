@@ -86,7 +86,7 @@ Agent ツール（`subagent_type: general-purpose`）で、次のテンプレー
 
 サブエージェントの返答を確認し、PNG を Read で1回だけ見る。設計メモの意図（伝えたいことが一目で分かるか、比べたいものが並んでいるか）とズレていれば、5 と同じ手順で差し戻す。
 
-問題なければ `~/Desktop` に cp し、パスと、設計メモから変えた箇所・満たせなかった項目をユーザーに伝えてレビューを受ける。レビュー前に Notion などへ貼らない。
+問題なければ `~/Desktop` に cp し（Linux で `~/Desktop` が無ければ `xdg-user-dir DESKTOP` の場所に置く）、パスと、設計メモから変えた箇所・満たせなかった項目をユーザーに伝えてレビューを受ける。レビュー前に Notion などへ貼らない。
 
 ### 5. 修正依頼を反映する
 
@@ -146,5 +146,6 @@ PNG を見て、次をすべて満たすまで直す。
 ## ハマりどころ
 
 - `box` の badge に文字列を渡すと、そこで JS が止まり、それ以降の要素がすべて描かれない。必ず `{t, c}` のオブジェクトで渡す。図が途中で欠けていたら、まずここを疑う。
-- フォントは Hiragino を前提にしている。macOS 以外では文字幅が変わるので座標を見直す。
+- フォントは macOS では Hiragino、Linux では Noto Sans CJK JP → IPA P ゴシックの順に使う。文字幅が OS で変わるので、別の OS で描いた図を直すときは座標を見直す。Linux で日本語が豆腐（□）になったら、`google-noto-sans-cjk-fonts`（Fedora）や `fonts-noto-cjk`（Debian/Ubuntu）を入れる。
+- Chrome は macOS の `/Applications` と、Linux の `google-chrome` / `chromium` を PATH から探す。見つからないときは `CHROME=<実行ファイルのパス>` を付けて `render.py` を実行する。
 - `render.py` は PNG と同じ場所に HTML も書き出す。座標の微調整は、その HTML をブラウザで開いて確かめると速い。
