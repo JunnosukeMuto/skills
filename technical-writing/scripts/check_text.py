@@ -10,6 +10,7 @@
   wa          1 文中の「は」の多用
   abbr        初出時に説明のない略語（英大文字 2 文字以上）
   redundant   冗長表現（まず最初に、することができる 等）
+  translation 不自然な訳語（版、律速、待ち受ける 等）
 
 検出は目安である。文脈上問題ないものは無視してよい。
 
@@ -49,6 +50,13 @@ REDUNDANT = [
     ("することが可能", "できる"), ("という風に", "のように"), ("各々の", "各"),
     ("あらかじめ予定", "予定"), ("後で後悔", "後悔"), ("の分類に分け", "種類に分け"),
     ("を行う", "（動詞化を検討: 例『確認を行う』→『確認する』）"),
+]
+# 不自然な訳語と、言い換え先。長い語を先に置く（「版上げ」を「版」で二重に拾わないため）
+TRANSLATION = [
+    (r"版上げ", "版上げ", "バージョンアップ"),
+    (r"(?<!出)版", "版", "バージョン"),  # 「出版」は対象外
+    (r"律速", "律速", "ボトルネック"),
+    (r"待ち受け", "待ち受ける", "Listen する"),
 ]
 # 略語として扱わない一般的な語
 ABBR_ALLOW = {
@@ -163,6 +171,11 @@ def check(text, warn, error):
         for w, fix in REDUNDANT:
             if w in body:
                 add(ln, "redundant", "info", f"冗長表現「{w}」→「{fix}」", s)
+        rest = body
+        for pattern, w, fix in TRANSLATION:
+            if re.search(pattern, rest):
+                add(ln, "translation", "info", f"不自然な訳語「{w}」→「{fix}」", s)
+                rest = re.sub(pattern, "", rest)
 
         # 「では」「には」「とは」を除いた係助詞「は」の概数
         wa = len(re.findall(r"[^でにとはわ]は(?![ずじ])", s))
